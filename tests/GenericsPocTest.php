@@ -10,7 +10,6 @@ use OpenApi\Augmenter;
 use OpenApi\Builder;
 use OpenApi\Builder\Mode;
 use OpenApi\Loggers\CollectingLogger;
-use OpenApi\Resolver;
 use OpenApi\Spec as OA;
 use OpenApi\Specification;
 use OpenApi\Specification\ComponentKey;
@@ -19,12 +18,12 @@ use OpenApi\Tests\Fixtures\Generics\Binding;
 use OpenApi\Type\SchemaType;
 use OpenApi\Type\TypeResolver;
 use OpenApi\Utils\Pipeline;
-use OpenApi\Utils\TypedList;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * PoC: a resolver makes the copy of a generic class, and `Types` types it from the copy's key.
+ * PoC: discovery finds a generic class's use, `Resolver\Generics` makes the copy, and `Types` types it
+ * from the copy's key.
  */
 final class GenericsPocTest extends TestCase
 {
@@ -35,14 +34,9 @@ final class GenericsPocTest extends TestCase
         $yaml = (new Builder())
             ->setMode(Mode::SPEC)
             ->setLogger($logger)
-            ->withResolver(fn (Resolver $resolver): Resolver => $resolver->withResolvers(
-                fn (TypedList $resolvers): TypedList => $resolvers->insert(new Generics\EnvelopeResolver(), Resolver\Reflection::class),
-            ))
             // nothing references the schemas from a path; keep them to assert on
             ->withAugmenters(fn (Pipeline $augmenters): Pipeline => $augmenters->remove(Augmenter\Cleanup::class))
             ->addSource(new \ReflectionClass(Generics\CustomerResponse::class))
-            // discovery would find it in the copy's key; the hardcoded resolver does not
-            ->addSource(new \ReflectionClass(Generics\Customer::class))
             ->withSpecification(fn (Specification $specification): Specification => $specification->add(new OA\Info(title: 'Generics', version: '1.0.0')))
             ->build()
             ->toYaml();

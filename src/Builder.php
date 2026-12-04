@@ -534,16 +534,16 @@ class Builder
     }
 
     /**
-     * Hands the builder's services to each member of a list that implements the matching aware interface.
+     * Hands the builder's services to each member that implements the matching aware interface.
      *
-     * That covers the built-in members and those added through `withAugmenters()`,
+     * That covers the resolver, the built-in members and those added through `withAugmenters()`,
      * `withResolver()` or `withMergers()`.
      *
      * @template T
      *
-     * @param Utils\TypedList<T> $members
+     * @param iterable<T> $members
      */
-    protected function shareServices(Utils\TypedList $members, AttributeFactory $attributeFactory): void
+    protected function shareServices(iterable $members, AttributeFactory $attributeFactory): void
     {
         $componentNamer = $this->getComponentNamer();
         $typeResolver = $this->getTypeResolver();
@@ -685,6 +685,7 @@ class Builder
         // a type resolver reports from wherever it is read
         $this->getTypeResolver()->setLogger($this->getLogger());
         // before the resolvers, the first to run
+        $this->shareServices([$this->getResolver()], $attributeFactory);
         $this->getResolver()->withResolvers(fn (Utils\TypedList $resolvers) => $this->shareServices($resolvers, $attributeFactory));
         $this->shareServices($this->getAugmenters(), $attributeFactory);
         $this->shareServices($this->getMergers(), $attributeFactory);

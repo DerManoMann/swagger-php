@@ -9,10 +9,14 @@ namespace OpenApi;
 use OpenApi\Contracts\KeyResolverInterface;
 use OpenApi\Contracts\RefInterface;
 use OpenApi\Contracts\ResolverInterface;
+use OpenApi\Contracts\TypeResolverAwareInterface;
+use OpenApi\Resolver\Generics;
 use OpenApi\Resolver\Reflection;
 use OpenApi\Spec as OA;
 use OpenApi\Specification\ComponentIndex;
 use OpenApi\Specification\ComponentKey;
+use OpenApi\Type\SchemaType;
+use OpenApi\Type\TypeResolver;
 use OpenApi\Utils\AttributeFactory;
 use OpenApi\Utils\TypedList;
 use Psr\Log\LoggerAwareInterface;
@@ -26,17 +30,25 @@ use Psr\Log\LoggerInterface;
  * 1. Ref values that are raw FQCNs (not yet rewritten to `#/components/...` paths), with the
  *    qualifiers of a `Schema\Ref`
  * 2. The PHP types of a schema's documented properties that set no type of their own, and of the
- *    ones its traits add, which are plain keys
+ *    ones its traits add, read the way `Augmenter\Types` reads them: docblock first, in the
+ *    component the property is described in. A generic class used with type arguments, such as
+ *    `Envelope<Customer>`, gives the key of its copy, and a copy's own properties are read with
+ *    its type arguments bound, so the classes they stand for are found too
  *
  * A `KeyResolverInterface` is asked about every key. A resolver implementing `ResolverInterface`
  * alone is asked about plain keys only: it knows the class alone, and would describe the plain
  * class for a key that means another description of it.
  */
-class Resolver implements LoggerAwareInterface
+class Resolver implements LoggerAwareInterface, TypeResolverAwareInterface
 {
     use LoggerAwareTrait;
 
     protected const MAX_ITERATIONS = 50;
+
+    /** how deep type arguments may nest, `Envelope<Page<Customer>>` being 2, before a use stops making copies */
+    protected const MAX_TYPE_ARGUMENT_DEPTH = 3;
+
+    protected TypeResolver $typeResolver;
 
     /**
      * The classes a reference named during the last run, resolved or not.
@@ -51,6 +63,14 @@ class Resolver implements LoggerAwareInterface
     public function __construct(protected TypedList|null $resolvers = null)
     {
         $this->resolvers ??= new TypedList($this->getDefaultResolvers());
+        $this->typeResolver = new TypeResolver();
+    }
+
+    public function setTypeResolver(TypeResolver $typeResolver): static
+    {
+        $this->typeResolver = $typeResolver;
+
+        return $this;
     }
 
     /**
@@ -193,7 +213,7 @@ class Resolver implements LoggerAwareInterface
      */
     protected function getDefaultResolvers(): array
     {
-        return [new Reflection()];
+        return [new Generics(), new Reflection()];
     }
 
     /**
@@ -242,26 +262,88 @@ class Resolver implements LoggerAwareInterface
     protected function collectFromReflectors(Specification $specification, ComponentIndex $index, array &$unresolved, AttributeFactory $attributeFactory): void
     {
         foreach ($specification->schemas as $schema) {
-            foreach ($this->getPropertyTypes($schema, $attributeFactory) as $type) {
-                if ($type->isBuiltin()) {
+            $owner = $schema->getComponentKey();
+            foreach ($this->getPropertyReflectors($schema, $attributeFactory) as $reflector) {
+                $schemaType = $this->typeResolver->resolve($reflector, $owner);
+                if (!$schemaType instanceof SchemaType) {
                     continue;
                 }
 
-                $fqcn = $type->getName();
-                if (!class_exists($fqcn) && !interface_exists($fqcn) && !enum_exists($fqcn)) {
-                    continue;
-                }
-
-                $key = new ComponentKey($fqcn);
-                if (!$index->hasKey($key)) {
-                    $unresolved[$fqcn] = $key;
+                foreach ($this->keysOf($schemaType, $reflector) as $key) {
+                    if (!$index->hasKey($key)) {
+                        $unresolved[(string) $key] = $key;
+                    }
                 }
             }
         }
     }
 
     /**
-     * The PHP types of the schema's properties that leave their type to the PHP declaration.
+     * The keys of the classes a resolved type references, in the type and the types nested in it.
+     *
+     * A generic class with type arguments gives the key of its copy. Nested deeper than
+     * `MAX_TYPE_ARGUMENT_DEPTH`, it gives none: a member such as `Node<list<T>>` in `Node<T>` would
+     * otherwise ask for a deeper copy on every pass.
+     *
+     * @return list<ComponentKey>
+     */
+    protected function keysOf(SchemaType $schemaType, \Reflector $reflector): array
+    {
+        $keys = [];
+        if ($schemaType->isRef()) {
+            $class = ltrim($schemaType->type, '\\');
+            if (class_exists($class) || interface_exists($class) || enum_exists($class)) {
+                if (!$schemaType->typeArguments || !$this->typeResolver->isGeneric($class)) {
+                    $keys[] = new ComponentKey($class);
+                } elseif ($this->depth($schemaType->typeArguments) <= static::MAX_TYPE_ARGUMENT_DEPTH) {
+                    $keys[] = ComponentKey::generic($class, $schemaType->typeArguments);
+                } else {
+                    $this->logger?->warning('Type arguments of "{class}" nest too deep, no copy made', [
+                        'class' => $class,
+                        'at' => $reflector,
+                    ]);
+                }
+            }
+        }
+
+        $nested = [
+            $schemaType->items,
+            $schemaType->additionalProperties,
+            ...$schemaType->oneOf ?? [],
+            ...$schemaType->allOf ?? [],
+            ...$schemaType->anyOf ?? [],
+            ...array_values($schemaType->properties ?? []),
+        ];
+        foreach ($nested as $type) {
+            if ($type instanceof SchemaType) {
+                $keys = [...$keys, ...$this->keysOf($type, $reflector)];
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * How deep type arguments nest: `Customer` is 1, `list<Customer>` and `Page<Customer>` are 2.
+     *
+     * @param list<string> $typeArguments
+     */
+    protected function depth(array $typeArguments): int
+    {
+        $depth = $deepest = 1;
+        foreach (str_split(implode(',', $typeArguments)) as $character) {
+            if ($character === '<') {
+                $deepest = max($deepest, ++$depth);
+            } elseif ($character === '>') {
+                --$depth;
+            }
+        }
+
+        return $deepest;
+    }
+
+    /**
+     * The PHP properties and promoted parameters of the schema's properties that leave their type to the PHP declaration.
      *
      * Only a property attribute on a PHP property or promoted parameter counts, and only where its
      * schema says nothing about the type yet. A public property without one is not documented, and a
@@ -271,9 +353,9 @@ class Resolver implements LoggerAwareInterface
      * The properties of the class's traits count too: `Augmenter\Inheritance\Schemas` merges them
      * into the schema only after the resolver has run.
      *
-     * @return list<\ReflectionNamedType>
+     * @return list<\ReflectionProperty|\ReflectionParameter>
      */
-    protected function getPropertyTypes(OA\Schema $schema, AttributeFactory $attributeFactory): array
+    protected function getPropertyReflectors(OA\Schema $schema, AttributeFactory $attributeFactory): array
     {
         $reflectors = [];
         foreach ([...$schema->properties ?? [], ...$this->getTraitProperties($schema, $attributeFactory)] as $property) {
@@ -294,14 +376,7 @@ class Resolver implements LoggerAwareInterface
         ));
         usort($reflectors, static fn (\Reflector $left, \Reflector $right): int => ($declared[$left->getName()] ?? PHP_INT_MAX) <=> ($declared[$right->getName()] ?? PHP_INT_MAX));
 
-        $types = [];
-        foreach ($reflectors as $reflector) {
-            foreach ($this->extractNamedTypes($reflector->getType()) as $type) {
-                $types[] = $type;
-            }
-        }
-
-        return $types;
+        return $reflectors;
     }
 
     /**
@@ -347,28 +422,5 @@ class Resolver implements LoggerAwareInterface
             && $schema->items === null
             && !$schema->properties
             && !$schema->patternProperties;
-    }
-
-    /**
-     * @return list<\ReflectionNamedType>
-     */
-    protected function extractNamedTypes(?\ReflectionType $type): array
-    {
-        if ($type instanceof \ReflectionNamedType) {
-            return [$type];
-        }
-
-        if ($type instanceof \ReflectionUnionType || $type instanceof \ReflectionIntersectionType) {
-            $named = [];
-            foreach ($type->getTypes() as $inner) {
-                if ($inner instanceof \ReflectionNamedType) {
-                    $named[] = $inner;
-                }
-            }
-
-            return $named;
-        }
-
-        return [];
     }
 }

@@ -8,14 +8,12 @@ namespace OpenApi\Tests\Fixtures\Generics;
 
 use OpenApi\Spec as OA;
 
-// no `#[OA\Schema]` on the class: the resolver chain is only asked about a class with no
-// component yet, and the PoC's resolver needs to be asked
-
 /**
  * A result wrapped with a count.
  *
  * @template T
  */
+#[OA\Schema]
 class Envelope
 {
     /** @var T */

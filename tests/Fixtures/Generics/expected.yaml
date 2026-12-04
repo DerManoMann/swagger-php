@@ -8,17 +8,10 @@ components:
       type: object
       properties:
         result:
-          $ref: '#/components/schemas/CustomerEnvelope'
+          $ref: '#/components/schemas/Envelope-of.Customer'
       required:
         - result
-    Customer:
-      type: object
-      properties:
-        name:
-          type: string
-      required:
-        - name
-    CustomerEnvelope:
+    Envelope-of.Customer:
       type: object
       description: 'A result wrapped with a count.'
       properties:
@@ -32,12 +25,10 @@ components:
           type: integer
       required:
         - total
-    Envelope:
+    Customer:
       type: object
-      description: 'A result wrapped with a count.'
       properties:
-        data: {}
-        total:
-          type: integer
+        name:
+          type: string
       required:
-        - total
+        - name

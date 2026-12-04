@@ -182,6 +182,18 @@ class TypeResolver implements LoggerAwareInterface
     }
 
     /**
+     * Whether the class declares templates, so a use with type arguments means a copy of it.
+     */
+    public function isGeneric(string $class): bool
+    {
+        if (!class_exists($class) && !interface_exists($class)) {
+            return false;
+        }
+
+        return $this->docblockContexts->createFromClassName($class)->templates !== [];
+    }
+
+    /**
      * Whether the component a member is described in binds templates of the member's class.
      *
      * A generic class's copy binds them with the type arguments in its key. A class inheriting
