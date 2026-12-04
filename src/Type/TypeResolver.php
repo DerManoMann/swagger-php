@@ -6,6 +6,7 @@
 
 namespace OpenApi\Type;
 
+use OpenApi\Specification\ComponentKey;
 use PHPStan\PhpDocParser\Ast\PhpDoc\ParamTagValueNode;
 use PHPStan\PhpDocParser\Ast\PhpDoc\PhpDocNode;
 use PHPStan\PhpDocParser\Ast\PhpDoc\ReturnTagValueNode;
@@ -31,7 +32,9 @@ use Symfony\Component\TypeInfo\Type\GenericType;
 use Symfony\Component\TypeInfo\Type\IntersectionType;
 use Symfony\Component\TypeInfo\Type\NullableType;
 use Symfony\Component\TypeInfo\Type\ObjectType;
+use Symfony\Component\TypeInfo\Type\TemplateType;
 use Symfony\Component\TypeInfo\Type\UnionType;
+use Symfony\Component\TypeInfo\TypeContext\TypeContext;
 use Symfony\Component\TypeInfo\TypeContext\TypeContextFactory;
 use Symfony\Component\TypeInfo\TypeIdentifier;
 use Symfony\Component\TypeInfo\TypeResolver\ReflectionTypeResolver;
@@ -88,10 +91,18 @@ class TypeResolver implements LoggerAwareInterface
      * A reflector is resolved once. Asking again gives a copy of the first answer, which the
      * caller can change freely.
      *
+     * The owner is the key of the component the member is described in. Where it binds the
+     * templates of the member's class, as a generic class's copy does or a class that inherits the
+     * member through `@extends`, the answer depends on it, and is not kept.
+     *
      * @param \ReflectionProperty|\ReflectionParameter|\ReflectionMethod|\ReflectionClassConstant $reflector
      */
-    public function resolve(\Reflector $reflector): ?SchemaType
+    public function resolve(\Reflector $reflector, ?ComponentKey $owner = null): ?SchemaType
     {
+        if ($this->binds($reflector, $owner)) {
+            return $this->toSchemaType($this->getDocblockType($reflector, $owner), $this->getReflectionType($reflector));
+        }
+
         // wrapped, as the map reads a null value as missing
         $this->resolved[$reflector] ??= [$this->doResolve($reflector)];
         [$resolved] = $this->resolved[$reflector];
@@ -99,7 +110,10 @@ class TypeResolver implements LoggerAwareInterface
         return $resolved instanceof SchemaType ? clone $resolved : null;
     }
 
-    public function getDocblockType(\Reflector $reflector): ?Type
+    /**
+     * @param ComponentKey|null $owner the key of the component the member is described in, see `resolve()`
+     */
+    public function getDocblockType(\Reflector $reflector, ?ComponentKey $owner = null): ?Type
     {
         $tagName = match (true) {
             $reflector instanceof \ReflectionProperty => $reflector->isPromoted()
@@ -137,7 +151,9 @@ class TypeResolver implements LoggerAwareInterface
                 || ($tagValue instanceof ParamTagValueNode && '$' . $reflector->getName() === $tagValue->parameterName)
                 || $tagValue instanceof ReturnTagValueNode
             ) {
-                $typeContext ??= $this->docblockContexts->createFromReflection($reflector);
+                $typeContext ??= $this->binds($reflector, $owner)
+                    ? $this->bind($this->docblockContexts->createFromClassName($owner->class, $reflector->getDeclaringClass()->getName()), $owner)
+                    : $this->docblockContexts->createFromReflection($reflector);
 
                 try {
                     return $this->docblockResolver->resolve((string) $tagValue, $typeContext);
@@ -163,6 +179,83 @@ class TypeResolver implements LoggerAwareInterface
             $reflector instanceof \ReflectionFunctionAbstract => $reflector->name . '()',
             default => $reflector::class,
         };
+    }
+
+    /**
+     * Whether the component a member is described in binds templates of the member's class.
+     *
+     * A generic class's copy binds them with the type arguments in its key. A class inheriting
+     * the member binds them through its `@extends`, which Symfony reads in the context of the
+     * inheriting class, so a member of a class without templates is resolved as before.
+     *
+     * @phpstan-assert-if-true \ReflectionProperty $reflector
+     * @phpstan-assert-if-true ComponentKey $owner
+     */
+    protected function binds(\Reflector $reflector, ?ComponentKey $owner): bool
+    {
+        if (!$owner instanceof ComponentKey || !$reflector instanceof \ReflectionProperty) {
+            return false;
+        }
+
+        if (isset($owner->qualifiers[ComponentKey::TYPE_ARGUMENTS])) {
+            return true;
+        }
+
+        $declaring = $reflector->getDeclaringClass()->getName();
+
+        return $owner->class !== $declaring
+            && is_a($owner->class, $declaring, true)
+            && $this->docblockContexts->createFromClassName($declaring)->templates !== [];
+    }
+
+    /**
+     * The context with the templates bound by a generic class's copy.
+     *
+     * The copy's key holds its type arguments as written, `Customer` or `int,list<Customer>`,
+     * and they are read back as the arguments of the class, not split. On the copy's own class
+     * they bind its templates in order, the way Symfony binds one an `@extends` gives a type, so
+     * `?T` and `list<T>` need no walk over the type. On a class the copy inherits from, the types
+     * its `@extends` gives are bound in turn: `Envelope<list<T>>` with `T` = `Customer` gives
+     * `list<Customer>`.
+     */
+    protected function bind(TypeContext $typeContext, ComponentKey $owner): TypeContext
+    {
+        $typeArguments = $owner->qualifiers[ComponentKey::TYPE_ARGUMENTS] ?? null;
+        if (!is_string($typeArguments)) {
+            return $typeContext;
+        }
+
+        $generic = $this->docblockResolver->resolve('\\' . $owner->class . '<' . $typeArguments . '>');
+        if (!$generic instanceof GenericType) {
+            return $typeContext;
+        }
+
+        $bound = [];
+        $templates = array_keys($this->docblockContexts->createFromClassName($owner->class)->templates);
+        foreach ($generic->getVariableTypes() as $position => $type) {
+            if (isset($templates[$position])) {
+                $bound[$templates[$position]] = $type;
+            }
+        }
+
+        $inherited = $owner->class === $typeContext->declaringClassName
+            ? $bound
+            : array_map(
+                static fn (Type $type): Type => $type->map(
+                    static fn (Type $part): Type => $part instanceof TemplateType && isset($bound[$part->getName()]) ? $bound[$part->getName()] : $part,
+                ),
+                $typeContext->inheritedTemplateTypes,
+            );
+
+        return new TypeContext(
+            $typeContext->calledClassName,
+            $typeContext->declaringClassName,
+            $typeContext->namespace,
+            $typeContext->uses,
+            $typeContext->templates,
+            $typeContext->typeAliases,
+            [...$typeContext->inheritedTemplateTypes, ...$inherited],
+        );
     }
 
     protected function parseDocComment(string $docComment): PhpDocNode
@@ -273,7 +366,15 @@ class TypeResolver implements LoggerAwareInterface
         // type being parameterised is what is left. Last, so `array<...>` and `int<...>`
         // reach the arms above.
         if ($type instanceof GenericType) {
-            return $this->mapType($type->getWrappedType());
+            $schemaType = $this->mapType($type->getWrappedType());
+            if ($schemaType->isRef()) {
+                $schemaType->typeArguments = array_map(
+                    static fn (Type $argument): string => ltrim((string) $argument, '\\'),
+                    $type->getVariableTypes(),
+                );
+            }
+
+            return $schemaType;
         }
 
         return new SchemaType();

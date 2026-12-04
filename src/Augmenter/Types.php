@@ -42,6 +42,9 @@ class Types implements PipeInterface, LoggerAwareInterface, TypeResolverAwareInt
     /** @var \SplObjectStorage<OA\Schema, null> schemas whose `type` this augmenter inferred, not the author */
     protected \SplObjectStorage $inferredTypes;
 
+    /** @var \SplObjectStorage<OA\Property, ComponentKey> the key of the component each property is described in */
+    protected \SplObjectStorage $owners;
+
     public function __construct(
         protected TypeResolver $typeResolver = new TypeResolver(),
     ) {
@@ -51,6 +54,17 @@ class Types implements PipeInterface, LoggerAwareInterface, TypeResolverAwareInt
     {
         $this->index = $payload->buildComponentIndex();
         $this->inferredTypes = new \SplObjectStorage();
+        $this->owners = new \SplObjectStorage();
+
+        // the component a property is described in can bind the templates of its class
+        foreach ($payload->schemas as $schema) {
+            $key = $schema->getComponentKey();
+            if ($key instanceof ComponentKey) {
+                foreach ($schema->properties ?? [] as $property) {
+                    $this->owners->offsetSet($property, $key);
+                }
+            }
+        }
 
         $walker = $payload->getWalker();
         $walker->eachSchema($this->inferSchemaType(...));
@@ -213,7 +227,8 @@ class Types implements PipeInterface, LoggerAwareInterface, TypeResolverAwareInt
             return;
         }
 
-        $resolved = $this->typeResolver->resolve($reflector);
+        $owner = $this->owners->offsetExists($property) ? $this->owners->offsetGet($property) : null;
+        $resolved = $this->typeResolver->resolve($reflector, $owner);
         if (!$resolved instanceof SchemaType) {
             return;
         }
@@ -303,6 +318,25 @@ class Types implements PipeInterface, LoggerAwareInterface, TypeResolverAwareInt
     protected function countComponents(string $class, string $bucket = 'schemas'): int
     {
         return count($this->index?->findAllByKey(new ComponentKey(ltrim($class, '\\')), $bucket) ?? []);
+    }
+
+    /**
+     * Points the schema at the copy of a generic class for the type's arguments, where there is one.
+     */
+    protected function refCopy(OA\Schema $schema, SchemaType $schemaType): bool
+    {
+        if (!$schemaType->typeArguments || !is_string($schemaType->type)) {
+            return false;
+        }
+
+        $key = ComponentKey::generic(ltrim($schemaType->type, '\\'), $schemaType->typeArguments);
+        if (count($this->index?->findAllByKey($key, 'schemas') ?? []) !== 1) {
+            return false;
+        }
+
+        $schema->ref = new OA\Schema\Ref(ref: $key->class, qualifiers: $key->qualifiers);
+
+        return true;
     }
 
     /**
@@ -450,8 +484,9 @@ class Types implements PipeInterface, LoggerAwareInterface, TypeResolverAwareInt
 
         if ($schemaType->type !== null) {
             if ($schemaType->isRef()) {
-                // a class is referenced only when it is a component, and never in place of an explicit enum
-                if ($schema->enum === null) {
+                // a class is referenced only when it is a component, and never in place of an explicit enum.
+                // A generic class with type arguments, such as `Envelope<Customer>`, means its copy
+                if ($schema->enum === null && !$this->refCopy($schema, $schemaType)) {
                     $count = $this->countComponents($schemaType->type);
                     if ($count === 1) {
                         $schema->ref = $schemaType->type;

@@ -22,6 +22,9 @@ use OpenApi\OpenApiException;
  */
 readonly class ComponentKey implements \Stringable
 {
+    /** the qualifier a generic class's copy carries its type arguments in */
+    public const TYPE_ARGUMENTS = 'of';
+
     /**
      * @var array<string, scalar|list<scalar>>
      */
@@ -89,6 +92,19 @@ readonly class ComponentKey implements \Stringable
     public function isPlain(): bool
     {
         return $this->qualifiers === [];
+    }
+
+    /**
+     * The key of a generic class's copy for one set of type arguments, such as `Envelope<Customer>`.
+     *
+     * The arguments go in as one string, as written, such as `int,list<Customer>`: a list
+     * qualifier is a set, and their order matters. `TypeResolver` reads them back by parsing.
+     *
+     * @param list<string> $typeArguments
+     */
+    public static function generic(string $class, array $typeArguments): self
+    {
+        return new self($class, [self::TYPE_ARGUMENTS => implode(',', $typeArguments)]);
     }
 
     public function equals(self $other): bool
