@@ -51,6 +51,13 @@ class Resolver implements LoggerAwareInterface, TypeResolverAwareInterface
     protected TypeResolver $typeResolver;
 
     /**
+     * The members whose type arguments nest too deep, reported once per run.
+     *
+     * @var array<string, true>
+     */
+    protected array $tooDeep = [];
+
+    /**
      * The classes a reference named during the last run, resolved or not.
      *
      * @var array<string, true>
@@ -105,6 +112,7 @@ class Resolver implements LoggerAwareInterface, TypeResolverAwareInterface
     public function resolve(Assembler $assembler): void
     {
         $this->referenced = [];
+        $this->tooDeep = [];
 
         if ($this->resolvers->count() === 0) {
             $this->findUnresolved($assembler->getSpecification(), $assembler->getAttributeFactory());
@@ -282,8 +290,9 @@ class Resolver implements LoggerAwareInterface, TypeResolverAwareInterface
      * The keys of the classes a resolved type references, in the type and the types nested in it.
      *
      * A generic class with type arguments gives the key of its copy. Nested deeper than
-     * `MAX_TYPE_ARGUMENT_DEPTH`, it gives none: a member such as `Node<list<T>>` in `Node<T>` would
-     * otherwise ask for a deeper copy on every pass.
+     * `MAX_TYPE_ARGUMENT_DEPTH`, it gives the plain class instead, which `Augmenter\Types` then
+     * references: a member such as `Node<list<T>>` in `Node<T>` would otherwise ask for a deeper
+     * copy on every pass.
      *
      * @return list<ComponentKey>
      */
@@ -298,10 +307,15 @@ class Resolver implements LoggerAwareInterface, TypeResolverAwareInterface
                 } elseif ($this->depth($schemaType->typeArguments) <= static::MAX_TYPE_ARGUMENT_DEPTH) {
                     $keys[] = ComponentKey::generic($class, $schemaType->typeArguments);
                 } else {
-                    $this->logger?->warning('Type arguments of "{class}" nest too deep, no copy made', [
-                        'class' => $class,
-                        'at' => $reflector,
-                    ]);
+                    $member = $this->typeResolver->describe($reflector) . ' ' . $class;
+                    if (!isset($this->tooDeep[$member])) {
+                        $this->tooDeep[$member] = true;
+                        $this->logger?->warning('Type arguments of "{class}" nest too deep, the plain class used', [
+                            'class' => $class,
+                            'at' => $reflector,
+                        ]);
+                    }
+                    $keys[] = new ComponentKey($class);
                 }
             }
         }

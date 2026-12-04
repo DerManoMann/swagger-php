@@ -1,0 +1,207 @@
+openapi: 3.1.0
+info:
+  title: Edge
+  version: 1.0.0
+components:
+  schemas:
+    Catalogue:
+      type: object
+      properties:
+        customer:
+          $ref: '#/components/schemas/Box-of.Customer'
+        order:
+          $ref: '#/components/schemas/Box-of.Order'
+        count:
+          $ref: '#/components/schemas/Box-of.int'
+        pagedCustomers:
+          $ref: '#/components/schemas/Box-of.OpenApi_Tests_Fixtures_Generics_Edge_Page_OpenApi_Tests_Fixtures_Generics_Edge_Customer_'
+        orders:
+          $ref: '#/components/schemas/Wrapper-of.Order'
+        tree:
+          $ref: '#/components/schemas/Node-of.Customer'
+        raw:
+          $ref: '#/components/schemas/Box'
+        customerBox:
+          $ref: '#/components/schemas/CustomerBox'
+      required:
+        - customer
+        - order
+        - count
+        - pagedCustomers
+        - orders
+        - tree
+        - raw
+        - customerBox
+    Box-of.Customer:
+      type: object
+      properties:
+        value:
+          oneOf:
+            -
+              $ref: '#/components/schemas/Customer'
+            -
+              type: 'null'
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/Customer'
+      required:
+        - values
+    Box-of.Order:
+      type: object
+      properties:
+        value:
+          oneOf:
+            -
+              $ref: '#/components/schemas/Order'
+            -
+              type: 'null'
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+      required:
+        - values
+    Box-of.int:
+      type: object
+      properties:
+        value:
+          type:
+            - integer
+            - 'null'
+        values:
+          type: array
+          items:
+            type: integer
+      required:
+        - values
+    Box-of.OpenApi_Tests_Fixtures_Generics_Edge_Page_OpenApi_Tests_Fixtures_Generics_Edge_Customer_:
+      type: object
+      properties:
+        value:
+          oneOf:
+            -
+              $ref: '#/components/schemas/Page-of.Customer'
+            -
+              type: 'null'
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/Page-of.Customer'
+      required:
+        - values
+    Wrapper-of.Order:
+      type: object
+      properties:
+        page:
+          $ref: '#/components/schemas/Page-of.Order'
+      required:
+        - page
+    Node-of.Customer:
+      type: object
+      properties:
+        value:
+          oneOf:
+            -
+              $ref: '#/components/schemas/Customer'
+            -
+              type: 'null'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node-of.list_OpenApi_Tests_Fixtures_Generics_Edge_Customer_'
+      required:
+        - children
+    Box:
+      type: object
+      properties:
+        value: {}
+        values:
+          type: array
+          items: {}
+      required:
+        - values
+    CustomerBox:
+      allOf:
+        -
+          $ref: '#/components/schemas/Box'
+    Customer:
+      type: object
+      properties:
+        name:
+          type: string
+      required:
+        - name
+    Order:
+      type: object
+      properties:
+        number:
+          type: integer
+      required:
+        - number
+    Page-of.Customer:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Customer'
+        total:
+          type: integer
+      required:
+        - items
+        - total
+    Page-of.Order:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        total:
+          type: integer
+      required:
+        - items
+        - total
+    Node-of.list_OpenApi_Tests_Fixtures_Generics_Edge_Customer_:
+      type: object
+      properties:
+        value:
+          type:
+            - array
+            - 'null'
+          items:
+            $ref: '#/components/schemas/Customer'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node-of.list_list_OpenApi_Tests_Fixtures_Generics_Edge_Customer__'
+      required:
+        - children
+    Node-of.list_list_OpenApi_Tests_Fixtures_Generics_Edge_Customer__:
+      type: object
+      properties:
+        value:
+          type:
+            - array
+            - 'null'
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/Customer'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node'
+      required:
+        - children
+    Node:
+      type: object
+      properties:
+        value: {}
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node'
+      required:
+        - children

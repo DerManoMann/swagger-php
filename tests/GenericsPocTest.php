@@ -46,6 +46,34 @@ final class GenericsPocTest extends TestCase
     }
 
     /**
+     * Edge cases in one build: two copies of a class, a builtin argument, a nested one, a copy whose
+     * member is generic itself, a generic class without `#[OA\Schema]`, a plain use beside the
+     * copies, and arguments that grow on every level until the cap.
+     *
+     * Known gaps the expected document records as they are: `CustomerBox`, an `@extends Box<Customer>`
+     * child, refs the plain `Box` in its `allOf`; a `T` property declared `mixed` is nullable; a
+     * copy whose argument is no class gets an unreadable name.
+     */
+    public function testEdgeCases(): void
+    {
+        $logger = new CollectingLogger();
+
+        $yaml = (new Builder())
+            ->setMode(Mode::SPEC)
+            ->setLogger($logger)
+            ->withAugmenters(fn (Pipeline $augmenters): Pipeline => $augmenters->remove(Augmenter\Cleanup::class))
+            ->addSource(new \ReflectionClass(Generics\Edge\Catalogue::class))
+            ->withSpecification(fn (Specification $specification): Specification => $specification->add(new OA\Info(title: 'Edge', version: '1.0.0')))
+            ->build()
+            ->toYaml();
+
+        $messages = array_column($logger->entries(), 'message');
+        $this->assertCount(1, $messages);
+        $this->assertStringStartsWith('Type arguments of "' . Generics\Edge\Node::class . '" nest too deep, the plain class used in ' . Generics\Edge\Node::class . '::$children', $messages[0]);
+        $this->assertSame(file_get_contents(__DIR__ . '/Fixtures/Generics/Edge/expected.yaml'), $yaml);
+    }
+
+    /**
      * @return iterable<string, array{string, ?ComponentKey, string}>
      */
     public static function bindings(): iterable

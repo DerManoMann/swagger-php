@@ -237,7 +237,13 @@ class TypeResolver implements LoggerAwareInterface
             return $typeContext;
         }
 
-        $generic = $this->docblockResolver->resolve('\\' . $owner->class . '<' . $typeArguments . '>');
+        try {
+            $generic = $this->docblockResolver->resolve('\\' . $owner->class . '<' . $typeArguments . '>');
+        } catch (\Throwable) {
+            // arguments it cannot read bind nothing, as a docblock it cannot read types nothing
+            return $typeContext;
+        }
+
         if (!$generic instanceof GenericType) {
             return $typeContext;
         }
@@ -268,6 +274,23 @@ class TypeResolver implements LoggerAwareInterface
             $typeContext->typeAliases,
             [...$typeContext->inheritedTemplateTypes, ...$inherited],
         );
+    }
+
+    /**
+     * Whether a template is left in the type's arguments, at any depth.
+     */
+    protected function hasUnboundTemplate(GenericType $type): bool
+    {
+        $unbound = false;
+        foreach ($type->getVariableTypes() as $argument) {
+            $argument->map(static function (Type $part) use (&$unbound): Type {
+                $unbound = $unbound || $part instanceof TemplateType;
+
+                return $part;
+            });
+        }
+
+        return $unbound;
     }
 
     protected function parseDocComment(string $docComment): PhpDocNode
@@ -379,7 +402,8 @@ class TypeResolver implements LoggerAwareInterface
         // reach the arms above.
         if ($type instanceof GenericType) {
             $schemaType = $this->mapType($type->getWrappedType());
-            if ($schemaType->isRef()) {
+            // a template not bound to anything, as in a generic class's own `Page<T>`, means the plain class
+            if ($schemaType->isRef() && !$this->hasUnboundTemplate($type)) {
                 $schemaType->typeArguments = array_map(
                     static fn (Type $argument): string => ltrim((string) $argument, '\\'),
                     $type->getVariableTypes(),
