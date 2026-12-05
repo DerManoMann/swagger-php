@@ -8,10 +8,10 @@ components:
       type: object
       properties:
         result:
-          $ref: '#/components/schemas/Envelope-of.Customer'
+          $ref: '#/components/schemas/EnvelopeOf.Customer'
       required:
         - result
-    Envelope-of.Customer:
+    EnvelopeOf.Customer:
       type: object
       description: 'A result wrapped with a count.'
       properties:

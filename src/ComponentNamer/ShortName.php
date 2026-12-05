@@ -23,6 +23,12 @@ use OpenApi\Specification\ComponentKey;
  * A component whose key has qualifiers adds them, so each description of a class gets a name of
  * its own: `-` before each qualifier, `.` between its name and its values, `_` between values.
  * `Author` with groups `admin` and `summary` is `Author-groups.admin_summary`.
+ *
+ * Type arguments come first and read as a phrase: `Envelope` with `Customer` is
+ * `EnvelopeOf.Customer`, several arguments are joined with `-`, and a nested generic reads the
+ * same way, so `Envelope<Page<Customer>>` is `EnvelopeOf.PageOf.Customer`. A list is `ListOf.`,
+ * an array with a key type `MapOf.`, and a builtin is capitalised: `BoxOf.Int`. A class name
+ * never has `.` or `-`, so the name of a copy cannot be a class's.
  */
 class ShortName implements ComponentNamerInterface
 {
@@ -62,11 +68,53 @@ class ShortName implements ComponentNamerInterface
     {
         $suffix = '';
         foreach ($key->qualifiers as $name => $values) {
+            if ($name === ComponentKey::TYPE_ARGUMENTS && is_string($values)) {
+                $suffix = 'Of.' . $this->typeArguments($values) . $suffix;
+
+                continue;
+            }
+
             $values = array_map($this->qualifierValue(...), (array) $values);
             $suffix .= '-' . $this->clean($name) . ($values === [] ? '' : '.' . implode('_', $values));
         }
 
         return $suffix;
+    }
+
+    /**
+     * The type arguments as written in the key, for example `int,list<App\Customer>`, read as
+     * a phrase. Anything that does not parse is cleaned as a whole.
+     */
+    protected function typeArguments(string $typeArguments): string
+    {
+        $tokens = array_values(array_filter(
+            array_map(static fn (string $token): string => trim($token), preg_split('/([<>,])/', $typeArguments, -1, PREG_SPLIT_DELIM_CAPTURE) ?: []),
+            static fn (string $token): bool => $token !== '',
+        ));
+
+        try {
+            $position = 0;
+            $names = $this->typeArgumentList($tokens, $position);
+            if ($position !== count($tokens)) {
+                throw new \UnexpectedValueException();
+            }
+        } catch (\UnexpectedValueException) {
+            return $this->clean($typeArguments);
+        }
+
+        return implode('-', $names);
+    }
+
+    /**
+     * A builtin type is capitalised, a class named like its own component.
+     */
+    protected function typeArgumentName(string $type): string
+    {
+        $type = ltrim($type, '\\');
+
+        return class_exists($type) || interface_exists($type)
+            ? $this->className(new \ReflectionClass($type))
+            : ucfirst($this->clean($type));
     }
 
     /**
@@ -95,5 +143,48 @@ class ShortName implements ComponentNamerInterface
     protected function className(\ReflectionClass $class): string
     {
         return $class->getShortName();
+    }
+
+    /**
+     * @param list<string> $tokens
+     *
+     * @return list<string>
+     */
+    private function typeArgumentList(array $tokens, int &$position): array
+    {
+        $names = [$this->typeArgument($tokens, $position)];
+        while (($tokens[$position] ?? null) === ',') {
+            ++$position;
+            $names[] = $this->typeArgument($tokens, $position);
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param list<string> $tokens
+     */
+    private function typeArgument(array $tokens, int &$position): string
+    {
+        $type = $tokens[$position++] ?? null;
+        if ($type === null || in_array($type, ['<', '>', ','], true)) {
+            throw new \UnexpectedValueException();
+        }
+
+        if (($tokens[$position] ?? null) !== '<') {
+            return $this->typeArgumentName($type);
+        }
+
+        ++$position;
+        $arguments = $this->typeArgumentList($tokens, $position);
+        if (($tokens[$position++] ?? null) !== '>') {
+            throw new \UnexpectedValueException();
+        }
+
+        return match (true) {
+            in_array(strtolower($type), ['array', 'non-empty-array', 'iterable'], true) && count($arguments) === 2 => 'MapOf.' . implode('-', $arguments),
+            in_array(strtolower($type), ['array', 'list', 'non-empty-array', 'non-empty-list', 'iterable'], true) => 'ListOf.' . $arguments[count($arguments) - 1],
+            default => $this->typeArgumentName($type) . 'Of.' . implode('-', $arguments),
+        };
     }
 }

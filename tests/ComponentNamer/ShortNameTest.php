@@ -29,7 +29,15 @@ final class ShortNameTest extends TestCase
         yield 'no values' => [['groups' => []], 'Author-groups'];
         yield 'scalars' => [['strict' => true, 'version' => 2], 'Author-strict.true-version.2'];
         yield 'characters a name does not allow' => [['groups' => ['user:read']], 'Author-groups.user_read'];
-        yield 'a class' => [['of' => Account::class], 'Author-of.Account'];
+        yield 'a class' => [['tag' => Account::class], 'Author-tag.Account'];
+        yield 'a type argument' => [['of' => Account::class], 'AuthorOf.Account'];
+        yield 'type arguments' => [['of' => 'string,' . Account::class], 'AuthorOf.String-Account'];
+        yield 'a nested type argument' => [['of' => '\\' . Author::class . '<' . Account::class . '>'], 'AuthorOf.AuthorOf.Account'];
+        yield 'a list' => [['of' => 'list<' . Account::class . '>'], 'AuthorOf.ListOf.Account'];
+        yield 'an array with keys' => [['of' => 'array<string, ' . Account::class . '>'], 'AuthorOf.MapOf.String-Account'];
+        yield 'a builtin' => [['of' => 'int'], 'AuthorOf.Int'];
+        yield 'type arguments with other qualifiers' => [['of' => 'int', 'groups' => ['summary']], 'AuthorOf.Int-groups.summary'];
+        yield 'type arguments that do not parse' => [['of' => 'list<int'], 'AuthorOf.list_int'];
     }
 
     /**
@@ -45,7 +53,8 @@ final class ShortNameTest extends TestCase
     {
         $namer = new QualifiedName(strip: 'OpenApi\Tests\Fixtures\\');
 
-        $this->assertSame('ClassDescriptions.Author-of.ClassDescriptions.Account', $namer->name($this->author(['of' => Account::class])));
+        $this->assertSame('ClassDescriptions.Author-tag.ClassDescriptions.Account', $namer->name($this->author(['tag' => Account::class])));
+        $this->assertSame('ClassDescriptions.AuthorOf.ClassDescriptions.Account', $namer->name($this->author(['of' => Account::class])));
     }
 
     public function testLeavesAComponentWithoutANameInline(): void

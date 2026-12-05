@@ -8,17 +8,17 @@ components:
       type: object
       properties:
         customer:
-          $ref: '#/components/schemas/Box-of.Customer'
+          $ref: '#/components/schemas/BoxOf.Customer'
         order:
-          $ref: '#/components/schemas/Box-of.Order'
+          $ref: '#/components/schemas/BoxOf.Order'
         count:
-          $ref: '#/components/schemas/Box-of.int'
+          $ref: '#/components/schemas/BoxOf.Int'
         pagedCustomers:
-          $ref: '#/components/schemas/Box-of.OpenApi_Tests_Fixtures_Generics_Edge_Page_OpenApi_Tests_Fixtures_Generics_Edge_Customer_'
+          $ref: '#/components/schemas/BoxOf.PageOf.Customer'
         orders:
-          $ref: '#/components/schemas/Wrapper-of.Order'
+          $ref: '#/components/schemas/WrapperOf.Order'
         tree:
-          $ref: '#/components/schemas/Node-of.Customer'
+          $ref: '#/components/schemas/NodeOf.Customer'
         raw:
           $ref: '#/components/schemas/Box'
         customerBox:
@@ -32,7 +32,7 @@ components:
         - tree
         - raw
         - customerBox
-    Box-of.Customer:
+    BoxOf.Customer:
       type: object
       properties:
         value:
@@ -47,7 +47,7 @@ components:
             $ref: '#/components/schemas/Customer'
       required:
         - values
-    Box-of.Order:
+    BoxOf.Order:
       type: object
       properties:
         value:
@@ -62,7 +62,7 @@ components:
             $ref: '#/components/schemas/Order'
       required:
         - values
-    Box-of.int:
+    BoxOf.Int:
       type: object
       properties:
         value:
@@ -75,29 +75,29 @@ components:
             type: integer
       required:
         - values
-    Box-of.OpenApi_Tests_Fixtures_Generics_Edge_Page_OpenApi_Tests_Fixtures_Generics_Edge_Customer_:
+    BoxOf.PageOf.Customer:
       type: object
       properties:
         value:
           oneOf:
             -
-              $ref: '#/components/schemas/Page-of.Customer'
+              $ref: '#/components/schemas/PageOf.Customer'
             -
               type: 'null'
         values:
           type: array
           items:
-            $ref: '#/components/schemas/Page-of.Customer'
+            $ref: '#/components/schemas/PageOf.Customer'
       required:
         - values
-    Wrapper-of.Order:
+    WrapperOf.Order:
       type: object
       properties:
         page:
-          $ref: '#/components/schemas/Page-of.Order'
+          $ref: '#/components/schemas/PageOf.Order'
       required:
         - page
-    Node-of.Customer:
+    NodeOf.Customer:
       type: object
       properties:
         value:
@@ -109,7 +109,7 @@ components:
         children:
           type: array
           items:
-            $ref: '#/components/schemas/Node-of.list_OpenApi_Tests_Fixtures_Generics_Edge_Customer_'
+            $ref: '#/components/schemas/NodeOf.ListOf.Customer'
       required:
         - children
     Box:
@@ -139,7 +139,7 @@ components:
           type: integer
       required:
         - number
-    Page-of.Customer:
+    PageOf.Customer:
       type: object
       properties:
         items:
@@ -151,7 +151,7 @@ components:
       required:
         - items
         - total
-    Page-of.Order:
+    PageOf.Order:
       type: object
       properties:
         items:
@@ -163,7 +163,7 @@ components:
       required:
         - items
         - total
-    Node-of.list_OpenApi_Tests_Fixtures_Generics_Edge_Customer_:
+    NodeOf.ListOf.Customer:
       type: object
       properties:
         value:
@@ -175,10 +175,10 @@ components:
         children:
           type: array
           items:
-            $ref: '#/components/schemas/Node-of.list_list_OpenApi_Tests_Fixtures_Generics_Edge_Customer__'
+            $ref: '#/components/schemas/NodeOf.ListOf.ListOf.Customer'
       required:
         - children
-    Node-of.list_list_OpenApi_Tests_Fixtures_Generics_Edge_Customer__:
+    NodeOf.ListOf.ListOf.Customer:
       type: object
       properties:
         value:

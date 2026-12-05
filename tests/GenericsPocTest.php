@@ -51,8 +51,7 @@ final class GenericsPocTest extends TestCase
      * copies, and arguments that grow on every level until the cap.
      *
      * Known gaps the expected document records as they are: `CustomerBox`, an `@extends Box<Customer>`
-     * child, refs the plain `Box` in its `allOf`; a `T` property declared `mixed` is nullable; a
-     * copy whose argument is no class gets an unreadable name.
+     * child, refs the plain `Box` in its `allOf`; a `T` property declared `mixed` is nullable.
      */
     public function testEdgeCases(): void
     {
